@@ -135,6 +135,12 @@ export class SessionCommandController {
           workspaceId: request.workspaceId,
         })
       }
+    } else if (request.cwd !== undefined) {
+      // A cwd-only create still lands inside a registered Workspace when that
+      // directory is one: without this the Session is created in the right place
+      // but never joins the Workspace's membership, so it is absent from the
+      // sidebar's Workspace group and reachable only through search.
+      workspace = await this.workspaceAt(request.cwd)
     }
     const cwd = workspace?.path ?? request.cwd ?? this.defaultCwd
     let created: ApiSessionCreated
@@ -162,6 +168,25 @@ export class SessionCommandController {
       }
     }
     return { sessionId, ...(created.agentPreset === undefined ? {} : { agentPreset: created.agentPreset }) }
+  }
+
+  /**
+   * Resolve the Workspace registered at exactly this directory.
+   *
+   * `resolveByPath` canonicalizes through `fs.realpath`, so a missing directory
+   * rejects with `ENOENT`; a cwd that no longer exists still names a usable
+   * Session directory, so that case yields no Workspace rather than failing the
+   * create. Matching is exact, so a cwd nested inside a Workspace directory does
+   * not join that Workspace.
+   * @param cwd - Session working directory requested by the caller.
+   * @returns the Workspace whose canonical path equals this directory, if any.
+   */
+  private async workspaceAt(cwd: string): Promise<Workspace | undefined> {
+    try {
+      return await this.ctx.workspaceRegistry.resolveByPath(cwd)
+    } catch {
+      return undefined
+    }
   }
 
   /**
