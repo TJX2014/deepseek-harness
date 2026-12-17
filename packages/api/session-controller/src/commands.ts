@@ -127,6 +127,11 @@ export class SessionCommandController {
     if (request.workspaceId !== undefined && request.cwd !== undefined) {
       throw new RemoteError('gateway/bad-request', 'session.create accepts workspaceId or cwd, not both', {})
     }
+    // `membership` answers reuse only, and only for an explicitly named
+    // Workspace: a blank Session may be resumed without already being a member,
+    // because a stranded Session is precisely one missing from `sessionIds`.
+    // `workspace` answers attachment, and a cwd-only create can resolve one too.
+    let membership: Workspace | undefined
     let workspace: Workspace | undefined
     if (request.workspaceId !== undefined) {
       workspace = this.ctx.workspaceRegistry.get(request.workspaceId)
@@ -135,6 +140,7 @@ export class SessionCommandController {
           workspaceId: request.workspaceId,
         })
       }
+      membership = workspace
     } else if (request.cwd !== undefined) {
       // A cwd-only create still lands inside a registered Workspace when that
       // directory is one: without this the Session is created in the right place
@@ -150,7 +156,7 @@ export class SessionCommandController {
         cwd,
         ...(request.agentPreset === undefined ? {} : { agentPreset: request.agentPreset }),
         reusable: sessionId => !this.ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)
-          && (workspace === undefined || workspace.sessionIds.includes(sessionId)),
+          && (membership === undefined || membership.sessionIds.includes(sessionId)),
       })
     } catch (error) {
       this.rejectCreation(error)
